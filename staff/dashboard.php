@@ -191,7 +191,7 @@ $upcoming_tasks = [
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>University Hub - Staff Dashboard</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="../assets/js/tailwind.js"></script>
     <script>
         tailwind.config = {
             theme: {
@@ -243,17 +243,17 @@ $upcoming_tasks = [
                                 Profile
                             </a>
 
-                            <a href="courses.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                            <a href="my-courses.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
                                 <i class="fas fa-book mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
                                 Courses
                             </a>
 
-                            <a href="students.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                            <a href="student-list.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
                                 <i class="fas fa-user-graduate mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
                                 Students
                             </a>
 
-                            <a href="grades.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                            <a href="upload-grades.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
                                 <i class="fas fa-chart-line mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
                                 Grades
                             </a>
@@ -316,12 +316,12 @@ $upcoming_tasks = [
                             <div class="flex-shrink-0">
                                 <div class="w-8 h-8 bg-nigeria-green rounded-full flex items-center justify-center">
                                     <span class="text-sm font-medium text-white">
-                                        <?php echo strtoupper(substr($staff['first_name'], 0, 1)); ?>
+                                        <?php echo $staff && isset($staff['first_name']) ? strtoupper(substr($staff['first_name'], 0, 1)) : 'S'; ?>
                                     </span>
                                 </div>
                             </div>
                             <div class="hidden md:block">
-                                <div class="text-sm font-medium text-gray-900"><?php echo htmlspecialchars($staff['first_name'] . ' ' . $staff['last_name']); ?></div>
+                                <div class="text-sm font-medium text-gray-900"><?php echo $staff ? htmlspecialchars(($staff['first_name'] ?? '') . ' ' . ($staff['last_name'] ?? '')) : 'Staff Member'; ?></div>
                                 <div class="text-sm text-gray-500">Staff</div>
                             </div>
                         </div>
@@ -341,15 +341,15 @@ $upcoming_tasks = [
                                 <div class="flex items-center space-x-6 text-sm">
                                     <div class="flex items-center">
                                         <i class="fas fa-id-badge mr-2"></i>
-                                        <?php echo htmlspecialchars($staff['staff_id']); ?>
+                                        <?php echo $staff && isset($staff['staff_id']) ? htmlspecialchars($staff['staff_id']) : 'N/A'; ?>
                                     </div>
                                     <div class="flex items-center">
                                         <i class="fas fa-building mr-2"></i>
-                                        <?php echo htmlspecialchars($staff['department_name']); ?>
+                                        <?php echo $staff && isset($staff['department_name']) ? htmlspecialchars($staff['department_name']) : 'N/A'; ?>
                                     </div>
                                     <div class="flex items-center">
                                         <i class="fas fa-graduation-cap mr-2"></i>
-                                        <?php echo htmlspecialchars($staff['qualification'] ?? 'Faculty'); ?>
+                                        <?php echo $staff && isset($staff['qualification']) ? htmlspecialchars($staff['qualification']) : 'Faculty'; ?>
                                     </div>
                                 </div>
                             </div>
@@ -618,12 +618,12 @@ $upcoming_tasks = [
 
                         <!-- Quick Actions -->
                         <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-8">
-                            <a href="courses.php" class="p-4 bg-blue-50 rounded-lg text-center hover:bg-blue-100 transition-colors">
+                            <a href="my-courses.php" class="p-4 bg-blue-50 rounded-lg text-center hover:bg-blue-100 transition-colors">
                                 <i class="fas fa-book text-blue-600 text-xl mb-2"></i>
                                 <p class="text-sm font-medium text-blue-900">My Courses</p>
                             </a>
 
-                            <a href="grades.php" class="p-4 bg-green-50 rounded-lg text-center hover:bg-green-100 transition-colors">
+                            <a href="upload-grades.php" class="p-4 bg-green-50 rounded-lg text-center hover:bg-green-100 transition-colors">
                                 <i class="fas fa-chart-line text-green-600 text-xl mb-2"></i>
                                 <p class="text-sm font-medium text-green-900">Upload Grades</p>
                             </a>
@@ -633,7 +633,7 @@ $upcoming_tasks = [
                                 <p class="text-sm font-medium text-purple-900">Take Attendance</p>
                             </a>
 
-                            <a href="students.php" class="p-4 bg-orange-50 rounded-lg text-center hover:bg-orange-100 transition-colors">
+                            <a href="student-list.php" class="p-4 bg-orange-50 rounded-lg text-center hover:bg-orange-100 transition-colors">
                                 <i class="fas fa-user-graduate text-orange-600 text-xl mb-2"></i>
                                 <p class="text-sm font-medium text-orange-900">View Students</p>
                             </a>

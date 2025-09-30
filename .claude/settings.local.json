@@ -11,7 +11,12 @@
       "Bash(done)",
       "Bash(xargs sed:*)",
       "Bash(php -l:*)",
-      "Bash(do echo \"Checking $file\")"
+      "Bash(do echo \"Checking $file\")",
+      "Bash(php:*)",
+      "Bash(do echo \"Testing $file\")",
+      "Bash(/dev/null)",
+      "Bash(do echo \"=== $file ===\")",
+      "Bash(timeout:*)"
     ],
     "deny": [],
     "ask": []

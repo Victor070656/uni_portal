@@ -4,6 +4,9 @@ require_once '../config/config.php';
 require_once '../config/database.php';
 require_once '../includes/functions.php';
 
+error_reporting(E_ALL);
+ini_set('display_errors', 1);
+
 if (!isset($_SESSION['user_id']) || $_SESSION['user_role'] !== 'staff') {
     header("Location: ../auth/login.php");
     exit();
@@ -165,7 +168,7 @@ $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>My Profile - Staff Portal</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="../assets/js/tailwind.js"></script>
     <script>
         tailwind.config = {
             theme: {
@@ -194,13 +197,13 @@ $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
                 <a href="profile.php" class="block py-2.5 px-4 rounded transition duration-200 bg-nigeria-green-dark">
                     <i class="fas fa-user mr-2"></i>Profile
                 </a>
-                <a href="courses.php" class="block py-2.5 px-4 rounded transition duration-200 hover:bg-nigeria-green-dark">
+                <a href="my-courses.php" class="block py-2.5 px-4 rounded transition duration-200 hover:bg-nigeria-green-dark">
                     <i class="fas fa-book mr-2"></i>Courses
                 </a>
-                <a href="students.php" class="block py-2.5 px-4 rounded transition duration-200 hover:bg-nigeria-green-dark">
+                <a href="student-list.php" class="block py-2.5 px-4 rounded transition duration-200 hover:bg-nigeria-green-dark">
                     <i class="fas fa-user-graduate mr-2"></i>Students
                 </a>
-                <a href="grades.php" class="block py-2.5 px-4 rounded transition duration-200 hover:bg-nigeria-green-dark">
+                <a href="upload-grades.php" class="block py-2.5 px-4 rounded transition duration-200 hover:bg-nigeria-green-dark">
                     <i class="fas fa-chart-line mr-2"></i>Grades
                 </a>
                 <a href="attendance.php" class="block py-2.5 px-4 rounded transition duration-200 hover:bg-nigeria-green-dark">
@@ -478,7 +481,7 @@ $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
                                         <?php endforeach; ?>
                                     </div>
                                     <div class="mt-4 text-center">
-                                        <a href="courses.php" class="text-nigeria-green hover:text-nigeria-green-dark text-sm font-medium">
+                                        <a href="my-courses.php" class="text-nigeria-green hover:text-nigeria-green-dark text-sm font-medium">
                                             View All Courses →
                                         </a>
                                     </div>

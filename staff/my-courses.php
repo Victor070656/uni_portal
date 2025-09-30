@@ -3,6 +3,9 @@
 require_once '../config/database.php';
 require_once '../config/config.php';
 
+error_reporting(E_ALL);
+ini_set('display_errors', 1);
+
 if (!isset($_SESSION['user_id']) || $_SESSION['user_role'] !== 'staff') {
     header('Location: ../auth/login.php');
     exit();
@@ -14,10 +17,16 @@ $db = $database->getConnection();
 $staff_id = $_SESSION['user_id'];
 
 // Get current academic session and semester
-$session_query = "SELECT * FROM academic_sessions WHERE is_active = 1 LIMIT 1";
+$session_query = "SELECT * FROM academic_sessions WHERE is_current = 1 LIMIT 1";
 $session_stmt = $db->prepare($session_query);
 $session_stmt->execute();
 $current_session = $session_stmt->fetch(PDO::FETCH_ASSOC);
+
+// Get current semester
+$semester_query = "SELECT * FROM semesters WHERE is_current = 1 LIMIT 1";
+$semester_stmt = $db->prepare($semester_query);
+$semester_stmt->execute();
+$current_semester = $semester_stmt->fetch(PDO::FETCH_ASSOC);
 
 // Get filter parameters
 $selected_department = isset($_GET['department']) ? $_GET['department'] : '';
@@ -25,11 +34,11 @@ $selected_level = isset($_GET['level']) ? $_GET['level'] : '';
 $search_query = isset($_GET['search']) ? trim($_GET['search']) : '';
 
 // Get staff's assigned courses with detailed information
-$courses_query = "SELECT c.id, c.course_code, c.course_name, c.credit_units, c.course_type, c.level,
+$courses_query = "SELECT c.id, c.course_code, c.course_title, c.units, c.level, c.is_elective,
                          d.name as department_name, d.id as department_id,
                          COUNT(DISTINCT cr.student_id) as enrolled_students,
                          COUNT(DISTINCT r.student_id) as graded_students,
-                         ca.allocation_date,
+                         ca.created_at as allocation_date,
                          CASE
                              WHEN COUNT(DISTINCT cr.student_id) = 0 THEN 'No Enrollments'
                              WHEN COUNT(DISTINCT r.student_id) = 0 THEN 'Not Started'
@@ -42,10 +51,10 @@ $courses_query = "SELECT c.id, c.course_code, c.course_name, c.credit_units, c.c
                   LEFT JOIN course_registrations cr ON c.id = cr.course_id
                       AND cr.session_id = ? AND cr.status = 'approved'
                   LEFT JOIN results r ON c.id = r.course_id
-                      AND r.session_id = ? AND r.semester = ?
+                      AND r.session_id = ? AND r.semester_id = ?
                   WHERE ca.staff_id = ? AND ca.session_id = ?";
 
-$params = [$current_session['id'], $current_session['id'], $current_session['current_semester'], $staff_id, $current_session['id']];
+$params = [$current_session['id'], $current_session['id'], $current_semester['id'] ?? 1, $staff_id, $current_session['id']];
 
 if ($selected_department) {
     $courses_query .= " AND c.department_id = ?";
@@ -58,7 +67,7 @@ if ($selected_level) {
 }
 
 if ($search_query) {
-    $courses_query .= " AND (c.course_code LIKE ? OR c.course_name LIKE ?)";
+    $courses_query .= " AND (c.course_code LIKE ? OR c.course_title LIKE ?)";
     $search_param = "%$search_query%";
     $params = array_merge($params, [$search_param, $search_param]);
 }
@@ -82,7 +91,7 @@ $departments = $dept_stmt->fetchAll(PDO::FETCH_ASSOC);
 // Get statistics
 $stats_query = "SELECT
                     COUNT(DISTINCT c.id) as total_courses,
-                    SUM(c.credit_units) as total_credit_units,
+                    SUM(c.units) as total_credit_units,
                     COUNT(DISTINCT cr.student_id) as total_students,
                     COUNT(DISTINCT CASE WHEN r.id IS NOT NULL THEN cr.student_id END) as graded_students,
                     COUNT(DISTINCT c.department_id) as departments_count
@@ -91,10 +100,10 @@ $stats_query = "SELECT
                 LEFT JOIN course_registrations cr ON c.id = cr.course_id
                     AND cr.session_id = ? AND cr.status = 'approved'
                 LEFT JOIN results r ON c.id = r.course_id
-                    AND r.session_id = ? AND r.semester = ?
+                    AND r.session_id = ? AND r.semester_id = ?
                 WHERE ca.staff_id = ? AND ca.session_id = ?";
 $stats_stmt = $db->prepare($stats_query);
-$stats_stmt->execute([$current_session['id'], $current_session['id'], $current_session['current_semester'], $staff_id, $current_session['id']]);
+$stats_stmt->execute([$current_session['id'], $current_session['id'], $current_semester['id'] ?? 1, $staff_id, $current_session['id']]);
 $stats = $stats_stmt->fetch(PDO::FETCH_ASSOC);
 
 // Calculate grading completion percentage
@@ -107,7 +116,7 @@ $grading_completion = $stats['total_students'] > 0 ? round(($stats['graded_stude
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>My Courses - Staff Portal</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="../assets/js/tailwind.js"></script>
     <script>
         tailwind.config = {
             theme: {
@@ -124,12 +133,121 @@ $grading_completion = $stats['total_students'] > 0 ? round(($stats['graded_stude
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
 </head>
 <body class="bg-gray-50">
-    <?php include '../includes/staff-header.php'; ?>
+    <div class="flex h-screen overflow-hidden">
+        <!-- Mobile sidebar overlay -->
+        <div id="sidebar-overlay" class="fixed inset-0 z-40 bg-gray-600 bg-opacity-75 transition-opacity md:hidden hidden"></div>
 
-    <div class="flex">
-        <?php include '../includes/staff-sidebar.php'; ?>
+        <!-- Sidebar -->
+        <div id="sidebar" class="fixed inset-y-0 left-0 z-50 w-64 bg-sidebar-bg border-r border-gray-200 transform -translate-x-full transition-transform md:translate-x-0 md:static md:inset-0 md:flex md:flex-shrink-0">
+            <div class="flex flex-col w-64">
+                <div class="flex flex-col h-0 flex-1 bg-sidebar-bg border-r border-gray-200">
+                    <!-- Logo -->
+                    <div class="flex-1 flex flex-col pt-5 pb-4 overflow-y-auto">
+                        <div class="flex items-center flex-shrink-0 px-4">
+                            <div class="flex items-center">
+                                <div class="w-8 h-8 bg-nigeria-green rounded-lg flex items-center justify-center">
+                                    <i class="fas fa-graduation-cap text-white text-sm"></i>
+                                </div>
+                                <span class="ml-3 text-lg font-semibold text-gray-900">UniversityHub</span>
+                            </div>
+                        </div>
 
-        <main class="flex-1 ml-64 p-8">
+                        <!-- Navigation -->
+                        <nav class="mt-8 flex-1 px-2 space-y-1">
+                            <div class="text-xs font-semibold text-gray-400 uppercase tracking-wide px-3 mb-3">MENU</div>
+
+                            <a href="dashboard.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-th-large mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Dashboard
+                            </a>
+
+                            <a href="profile.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-user mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Profile
+                            </a>
+
+                            <a href="my-courses.php" class="bg-nigeria-green text-white group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-book mr-3 text-sm"></i>
+                                Courses
+                            </a>
+
+                            <a href="student-list.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-user-graduate mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Students
+                            </a>
+
+                            <a href="upload-grades.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-chart-line mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Grades
+                            </a>
+
+                            <a href="attendance.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-calendar-check mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Attendance
+                            </a>
+
+                            <a href="messages.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-envelope mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Messages
+                            </a>
+
+                            <div class="text-xs font-semibold text-gray-400 uppercase tracking-wide px-3 mb-3 mt-8">OTHER</div>
+
+                            <a href="../logout.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-sign-out-alt mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Log out
+                            </a>
+                        </nav>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="flex flex-col w-0 flex-1 overflow-hidden">
+            <!-- Top Header -->
+            <div class="relative z-10 flex-shrink-0 flex h-16 bg-white shadow-sm border-b border-gray-200">
+                <div class="flex-1 px-4 flex justify-between items-center">
+                    <!-- Mobile menu button -->
+                    <button id="mobile-menu-button" class="p-2 rounded-md text-gray-400 hover:text-gray-500 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-nigeria-green md:hidden">
+                        <i class="fas fa-bars text-lg"></i>
+                    </button>
+
+                    <div class="flex-1 flex">
+                        <div class="w-full flex md:ml-0">
+                            <div class="relative w-full max-w-md">
+                                <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                                    <i class="fas fa-search text-gray-400"></i>
+                                </div>
+                                <input type="text" placeholder="Search courses..." class="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg leading-5 bg-white placeholder-gray-500 focus:outline-none focus:placeholder-gray-400 focus:ring-1 focus:ring-nigeria-green focus:border-nigeria-green sm:text-sm">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="ml-4 flex items-center md:ml-6 space-x-4">
+                        <button class="p-2 rounded-lg text-gray-400 hover:text-gray-500 hover:bg-gray-100 relative">
+                            <i class="fas fa-bell text-lg"></i>
+                        </button>
+
+                        <div class="flex items-center space-x-3">
+                            <div class="flex-shrink-0">
+                                <div class="w-8 h-8 bg-nigeria-green rounded-full flex items-center justify-center">
+                                    <span class="text-sm font-medium text-white">S</span>
+                                </div>
+                            </div>
+                            <div class="hidden md:block">
+                                <div class="text-sm font-medium text-gray-900">Staff Member</div>
+                                <div class="text-sm text-gray-500">Staff</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Dashboard Content -->
+            <main class="flex-1 relative overflow-y-auto focus:outline-none">
+                <div class="py-6">
+                    <div class="max-w-7xl mx-auto px-4 sm:px-6 md:px-8">
             <!-- Header Section -->
             <div class="mb-8">
                 <div class="flex justify-between items-start">
@@ -138,7 +256,7 @@ $grading_completion = $stats['total_students'] > 0 ? round(($stats['graded_stude
                         <p class="text-gray-600">Manage your assigned courses and track grading progress</p>
                         <div class="mt-2 text-sm text-nigeria-green font-medium">
                             Academic Session: <?= htmlspecialchars($current_session['session_name']) ?>
-                            (<?= ucfirst($current_session['current_semester']) ?> Semester)
+                            (<?= $current_semester ? htmlspecialchars($current_semester['semester_name']) : 'Current Semester' ?>)
                         </div>
                     </div>
                     <div class="flex space-x-3">
@@ -284,12 +402,12 @@ $grading_completion = $stats['total_students'] > 0 ? round(($stats['graded_stude
                                             <?= htmlspecialchars($course['course_code']) ?>
                                         </h3>
                                         <p class="text-sm text-gray-600 font-medium">
-                                            <?= htmlspecialchars($course['course_name']) ?>
+                                            <?= htmlspecialchars($course['course_title']) ?>
                                         </p>
                                     </div>
                                     <div class="text-right">
                                         <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-nigeria-green bg-opacity-10 text-nigeria-green">
-                                            <?= $course['credit_units'] ?> Units
+                                            <?= $course['units'] ?> Units
                                         </span>
                                     </div>
                                 </div>
@@ -307,9 +425,8 @@ $grading_completion = $stats['total_students'] > 0 ? round(($stats['graded_stude
                                     <div class="flex justify-between items-center text-sm">
                                         <span class="text-gray-600">Type:</span>
                                         <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium
-                                            <?= $course['course_type'] === 'core' ? 'bg-red-100 text-red-800' :
-                                                ($course['course_type'] === 'required' ? 'bg-orange-100 text-orange-800' : 'bg-blue-100 text-blue-800') ?>">
-                                            <?= ucfirst($course['course_type']) ?>
+                                            <?= $course['is_elective'] ? 'bg-blue-100 text-blue-800' : 'bg-red-100 text-red-800' ?>">
+                                            <?= $course['is_elective'] ? 'Elective' : 'Core' ?>
                                         </span>
                                     </div>
                                 </div>
@@ -400,6 +517,47 @@ $grading_completion = $stats['total_students'] > 0 ? round(($stats['graded_stude
             </div>
         </div>
     </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <script>
+        // Mobile sidebar toggle functionality
+        const mobileMenuButton = document.getElementById('mobile-menu-button');
+        const sidebar = document.getElementById('sidebar');
+        const sidebarOverlay = document.getElementById('sidebar-overlay');
+
+        function toggleSidebar() {
+            const isOpen = sidebar.classList.contains('translate-x-0');
+
+            if (isOpen) {
+                // Close sidebar
+                sidebar.classList.remove('translate-x-0');
+                sidebar.classList.add('-translate-x-full');
+                sidebarOverlay.classList.add('hidden');
+            } else {
+                // Open sidebar
+                sidebar.classList.remove('-translate-x-full');
+                sidebar.classList.add('translate-x-0');
+                sidebarOverlay.classList.remove('hidden');
+            }
+        }
+
+        // Toggle sidebar when mobile menu button is clicked
+        mobileMenuButton.addEventListener('click', toggleSidebar);
+
+        // Close sidebar when overlay is clicked
+        sidebarOverlay.addEventListener('click', toggleSidebar);
+
+        // Close sidebar on escape key
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && !sidebar.classList.contains('-translate-x-full')) {
+                toggleSidebar();
+            }
+        });
+    </script>
 
     <script>
         function viewCourseDetails(courseId) {
