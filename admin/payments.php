@@ -234,15 +234,15 @@ $stmt->execute();
 $categories = $stmt->fetchAll();
 
 $pageTitle = 'Payment Management';
-include '../includes/header.php';
+include '../includes/dashboard-layout.php';
 ?>
 
-<div class="min-h-screen bg-gray-50">
-    <div class="max-w-7xl mx-auto px-4 py-6">
+<!-- Page Header -->
+
         <!-- Header -->
         <div class="flex justify-between items-center mb-6">
             <div>
-                <h1 class="text-2xl font-bold text-gray-900">Payment Management</h1>
+                <h2 class="text-lg font-medium text-gray-900">Payment Management</h1>
                 <p class="text-gray-600">Manage and verify student payments</p>
             </div>
             <button id="generateFeesBtn" class="bg-nigeria-green text-white px-6 py-2 rounded-lg hover:bg-green-700 transition-colors">
@@ -750,4 +750,4 @@ document.addEventListener('click', function(e) {
 updateSelectedCount();
 </script>
 
-<?php include '../includes/footer.php'; ?>
+<?php include '../includes/dashboard-layout-footer.php'; ?>

@@ -315,6 +315,24 @@ INSERT INTO users (email, password_hash, role) VALUES
 INSERT INTO admins (user_id, first_name, last_name, phone) VALUES
 (1, 'System', 'Administrator', '+234-800-000-0000');
 
+-- Messages and notifications table
+CREATE TABLE messages (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    subject VARCHAR(255) NOT NULL,
+    content TEXT NOT NULL,
+    sender_id INT NOT NULL,
+    recipient_type ENUM('student', 'staff', 'admin') NOT NULL,
+    recipient_id INT NOT NULL,
+    priority ENUM('low', 'medium', 'high') DEFAULT 'medium',
+    is_read BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    read_at TIMESTAMP NULL,
+    FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_recipient (recipient_type, recipient_id),
+    INDEX idx_sender (sender_id),
+    INDEX idx_created_at (created_at)
+);
+
 -- System settings
 INSERT INTO system_settings (setting_key, setting_value, description, updated_by) VALUES
 ('max_course_units', '24', 'Maximum course units a student can register per semester', 1),

@@ -1,6 +1,13 @@
 <?php
-require_once __DIR__ . '/../config/database.php';
-require_once __DIR__ . '/../config/config.php';
+// Only include if not already included
+if (!class_exists('Database')) {
+    require_once __DIR__ . '/../config/database.php';
+}
+if (!defined('SITE_URL')) {
+    require_once __DIR__ . '/../config/config.php';
+}
+
+// requireRole function is defined in config.php
 
 function calculateGPA($results) {
     $totalPoints = 0;

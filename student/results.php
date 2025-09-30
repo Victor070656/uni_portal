@@ -58,7 +58,7 @@ foreach ($groupedResults as $key => $results) {
 $cgpa = !empty($allSemesterResults) ? calculateGPA($allSemesterResults) : 0;
 
 $pageTitle = 'Academic Results';
-include '../includes/header.php';
+include '../includes/dashboard-layout.php';
 ?>
 
 <div class="min-h-screen bg-gray-50">
@@ -256,4 +256,4 @@ include '../includes/header.php';
 }
 </style>
 
-<?php include '../includes/footer.php'; ?>
+<?php include '../includes/dashboard-layout-footer.php'; ?>

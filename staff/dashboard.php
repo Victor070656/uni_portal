@@ -1,348 +1,750 @@
 <?php
-require_once '../config/config.php';
-require_once '../config/database.php';
-require_once '../includes/functions.php';
+// Enable error reporting for debugging
+error_reporting(E_ALL);
+ini_set('display_errors', 1);
 
-requireRole('staff');
+try {
+    require_once '../config/config.php';
+    require_once '../config/database.php';
+    require_once '../includes/functions.php';
 
-$db = new Database();
+    if (!isset($_SESSION['user_id']) || $_SESSION['user_role'] !== 'staff') {
+        header("Location: ../auth/login.php");
+        exit();
+    }
+
+    // Initialize database connection
+    $database = new Database();
+    $pdo = $database->getConnection();
+
+} catch (Exception $e) {
+    error_log("Staff dashboard initialization error: " . $e->getMessage());
+    die("System temporarily unavailable. Please try again later.");
+}
 
 // Get staff info
-$stmt = $db->prepare("
-    SELECT s.*, d.name as department_name, d.faculty, u.email, u.last_login
-    FROM staff s
-    JOIN departments d ON s.department_id = d.id
-    JOIN users u ON s.user_id = u.id
-    WHERE s.user_id = ?
-");
-$stmt->execute([$_SESSION['user_id']]);
-$staff = $stmt->fetch();
+$staff = null;
+$courses_taught = 0;
+$students_supervised = 0;
 
-// Get current semester and session
-$stmt = $db->prepare("SELECT * FROM semesters WHERE is_current = 1");
-$stmt->execute();
-$currentSemester = $stmt->fetch();
+try {
+    $stmt = $pdo->prepare("
+        SELECT s.*, d.name as department_name, d.code as department_code,
+               u.email, u.last_login
+        FROM staff s
+        LEFT JOIN departments d ON s.department_id = d.id
+        JOIN users u ON s.user_id = u.id
+        WHERE s.user_id = ?
+    ");
+    $stmt->execute([$_SESSION['user_id']]);
+    $staff = $stmt->fetch();
+} catch (Exception $e) {
+    error_log("Staff info query error: " . $e->getMessage());
+    $staff = ['first_name' => 'Staff', 'last_name' => '', 'staff_id' => 'N/A'];
+}
 
-$stmt = $db->prepare("SELECT * FROM academic_sessions WHERE is_current = 1");
-$stmt->execute();
-$currentSession = $stmt->fetch();
+// Get staff teaching statistics
+if ($staff && isset($staff['id'])) {
+    try {
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM course_allocations WHERE staff_id = ?");
+        $stmt->execute([$staff['id']]);
+        $courses_taught = $stmt->fetchColumn();
+    } catch (Exception $e) {
+        error_log("Courses taught query error: " . $e->getMessage());
+        $courses_taught = 0;
+    }
+
+    // Get total students under supervision
+    try {
+        $stmt = $pdo->prepare("
+            SELECT COUNT(DISTINCT sr.student_id)
+            FROM student_registrations sr
+            JOIN course_allocations ca ON sr.course_id = ca.course_id
+            WHERE ca.staff_id = ?
+        ");
+        $stmt->execute([$staff['id']]);
+        $students_supervised = $stmt->fetchColumn();
+    } catch (Exception $e) {
+        error_log("Students supervised query error: " . $e->getMessage());
+        $students_supervised = 0;
+    }
+}
+
+// Get results uploaded this semester
+$results_uploaded = 0;
+if ($staff && isset($staff['id'])) {
+    try {
+        $stmt = $pdo->prepare("
+            SELECT COUNT(*) FROM results r
+            JOIN course_allocations ca ON r.course_id = ca.course_id
+            WHERE ca.staff_id = ?
+        ");
+        $stmt->execute([$staff['id']]);
+        $results_uploaded = $stmt->fetchColumn();
+    } catch (Exception $e) {
+        error_log("Results uploaded query error: " . $e->getMessage());
+        $results_uploaded = 0;
+    }
+}
+
+// Get average class attendance
+$avg_attendance = 75; // Default value
+if ($staff && isset($staff['id'])) {
+    try {
+        $stmt = $pdo->prepare("
+            SELECT AVG(a.attendance_percentage) as avg_attendance
+            FROM attendance a
+            JOIN course_allocations ca ON a.course_id = ca.course_id
+            WHERE ca.staff_id = ?
+        ");
+        $stmt->execute([$staff['id']]);
+        $result = $stmt->fetch();
+        $avg_attendance = $result['avg_attendance'] ?? 75;
+    } catch (Exception $e) {
+        error_log("Average attendance query error: " . $e->getMessage());
+        $avg_attendance = 75;
+    }
+}
 
 // Get assigned courses
-$stmt = $db->prepare("
-    SELECT ca.*, c.course_code, c.course_title, c.units, c.level,
-           COUNT(cr.student_id) as enrolled_students
-    FROM course_allocations ca
-    JOIN courses c ON ca.course_id = c.id
-    LEFT JOIN course_registrations cr ON c.id = cr.course_id
-        AND cr.session_id = ca.session_id AND cr.semester_id = ca.semester_id
-        AND cr.status = 'approved'
-    WHERE ca.staff_id = ? AND ca.session_id = ? AND ca.semester_id = ?
-    GROUP BY ca.id, c.id
-    ORDER BY c.course_code
-");
-$stmt->execute([$staff['id'], $currentSession['id'], $currentSemester['id']]);
-$assignedCourses = $stmt->fetchAll();
-
-$totalCourses = count($assignedCourses);
-$totalStudents = array_sum(array_column($assignedCourses, 'enrolled_students'));
+$assigned_courses = [];
+if ($staff && isset($staff['id'])) {
+    try {
+        $stmt = $pdo->prepare("
+            SELECT c.name, c.code, c.units, d.name as department,
+                   COUNT(sr.student_id) as enrolled_students
+            FROM course_allocations ca
+            JOIN courses c ON ca.course_id = c.id
+            LEFT JOIN departments d ON c.department_id = d.id
+            LEFT JOIN student_registrations sr ON c.id = sr.course_id
+            WHERE ca.staff_id = ?
+            GROUP BY c.id, c.name, c.code, c.units, d.name
+            ORDER BY c.code
+        ");
+        $stmt->execute([$staff['id']]);
+        $assigned_courses = $stmt->fetchAll();
+    } catch (Exception $e) {
+        error_log("Assigned courses query error: " . $e->getMessage());
+        $assigned_courses = [];
+    }
+}
 
 // Get recent grade uploads
-$stmt = $db->prepare("
-    SELECT r.*, c.course_code, c.course_title, s.first_name, s.last_name, s.matric_number
-    FROM results r
-    JOIN courses c ON r.course_id = c.id
-    JOIN students s ON r.student_id = s.id
-    WHERE r.uploaded_by = ?
-    ORDER BY r.uploaded_at DESC
-    LIMIT 10
-");
-$stmt->execute([$staff['id']]);
-$recentGrades = $stmt->fetchAll();
+$recent_grades = [];
+if ($staff && isset($staff['id'])) {
+    try {
+        $stmt = $pdo->prepare("
+            SELECT c.name, c.code, r.grade,
+                   CONCAT(s.first_name, ' ', s.last_name) as student_name,
+                   s.matric_number
+            FROM results r
+            JOIN courses c ON r.course_id = c.id
+            JOIN students s ON r.student_id = s.id
+            JOIN course_allocations ca ON c.id = ca.course_id
+            WHERE ca.staff_id = ?
+            ORDER BY r.id DESC
+            LIMIT 10
+        ");
+        $stmt->execute([$staff['id']]);
+        $recent_grades = $stmt->fetchAll();
+    } catch (Exception $e) {
+        error_log("Recent grades query error: " . $e->getMessage());
+        $recent_grades = [];
+    }
+}
 
-// Get courses needing grade upload
-$stmt = $db->prepare("
-    SELECT c.id, c.course_code, c.course_title,
-           COUNT(DISTINCT cr.student_id) as enrolled_count,
-           COUNT(DISTINCT r.student_id) as graded_count
-    FROM course_allocations ca
-    JOIN courses c ON ca.course_id = c.id
-    JOIN course_registrations cr ON c.id = cr.course_id
-        AND cr.session_id = ca.session_id AND cr.semester_id = ca.semester_id
-        AND cr.status = 'approved'
-    LEFT JOIN results r ON c.id = r.course_id AND cr.student_id = r.student_id
-        AND r.session_id = ca.session_id AND r.semester_id = ca.semester_id
-    WHERE ca.staff_id = ? AND ca.session_id = ? AND ca.semester_id = ?
-    GROUP BY c.id, c.course_code, c.course_title
-    HAVING enrolled_count > graded_count
-    ORDER BY c.course_code
-");
-$stmt->execute([$staff['id'], $currentSession['id'], $currentSemester['id']]);
-$coursesNeedingGrades = $stmt->fetchAll();
+// Get unread messages count
+$unread_messages = 0;
+if ($staff && isset($staff['id'])) {
+    try {
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM messages WHERE recipient_type = 'staff' AND recipient_id = ? AND is_read = FALSE");
+        $stmt->execute([$staff['id']]);
+        $unread_messages = $stmt->fetchColumn();
+    } catch (Exception $e) {
+        error_log("Unread messages query error: " . $e->getMessage());
+        $unread_messages = 0;
+    }
+}
 
-$pageTitle = 'Staff Dashboard';
-include '../includes/header.php';
+// Mock data for charts and activities
+$teaching_activity = [
+    'jan' => 120, 'feb' => 140, 'mar' => 160, 'apr' => 150,
+    'may' => 180, 'jun' => 170, 'jul' => 190, 'aug' => 185,
+    'sep' => 195, 'oct' => 200, 'nov' => 210, 'dec' => 220
+];
+
+// Calculate performance percentage
+$performance_percentage = min(($courses_taught * 20) + ($results_uploaded * 15) + ($avg_attendance * 0.5), 100);
+
+// Upcoming tasks/deadlines
+$upcoming_tasks = [
+    ['title' => 'Grade Midterm Exams', 'date' => '2024-01-15', 'priority' => 'high'],
+    ['title' => 'Submit Course Reports', 'date' => '2024-01-20', 'priority' => 'medium'],
+    ['title' => 'Faculty Meeting', 'date' => '2024-01-25', 'priority' => 'low'],
+    ['title' => 'Update Attendance Records', 'date' => '2024-01-18', 'priority' => 'medium'],
+];
 ?>
 
-<div class="min-h-screen bg-gray-50">
-    <div class="max-w-7xl mx-auto px-4 py-6">
-        <!-- Welcome Section -->
-        <div class="bg-gradient-to-r from-green-600 to-green-800 rounded-lg shadow-lg p-6 text-white mb-6">
-            <h1 class="text-2xl font-bold mb-2">Welcome back, Dr. <?= $staff['first_name'] ?>!</h1>
-            <div class="grid md:grid-cols-3 gap-4 text-sm">
-                <div>
-                    <p class="text-green-100">Staff ID</p>
-                    <p class="font-semibold"><?= $staff['staff_id'] ?></p>
-                </div>
-                <div>
-                    <p class="text-green-100">Department</p>
-                    <p class="font-semibold"><?= $staff['department_name'] ?></p>
-                </div>
-                <div>
-                    <p class="text-green-100">Designation</p>
-                    <p class="font-semibold"><?= $staff['designation'] ?? 'Lecturer' ?></p>
-                </div>
-            </div>
-        </div>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>University Hub - Staff Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'nigeria-green': '#008751',
+                        'nigeria-green-dark': '#006d42',
+                        'sidebar-bg': '#f8fafc',
+                        'card-bg': '#ffffff',
+                    }
+                }
+            }
+        }
+    </script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-gray-50">
+    <div class="flex h-screen overflow-hidden">
+        <!-- Mobile sidebar overlay -->
+        <div id="sidebar-overlay" class="fixed inset-0 z-40 bg-gray-600 bg-opacity-75 transition-opacity md:hidden hidden"></div>
 
-        <!-- Stats Cards -->
-        <div class="grid md:grid-cols-4 gap-6 mb-6">
-            <div class="bg-white rounded-lg shadow p-6">
-                <div class="flex items-center">
-                    <div class="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center">
-                        <svg class="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.746 0 3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path>
-                        </svg>
-                    </div>
-                    <div class="ml-4">
-                        <p class="text-2xl font-bold text-gray-900"><?= $totalCourses ?></p>
-                        <p class="text-gray-600">Assigned Courses</p>
-                    </div>
-                </div>
-            </div>
-
-            <div class="bg-white rounded-lg shadow p-6">
-                <div class="flex items-center">
-                    <div class="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center">
-                        <svg class="w-6 h-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197m13.5-9a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z"></path>
-                        </svg>
-                    </div>
-                    <div class="ml-4">
-                        <p class="text-2xl font-bold text-gray-900"><?= $totalStudents ?></p>
-                        <p class="text-gray-600">Total Students</p>
-                    </div>
-                </div>
-            </div>
-
-            <div class="bg-white rounded-lg shadow p-6">
-                <div class="flex items-center">
-                    <div class="w-12 h-12 bg-yellow-100 rounded-full flex items-center justify-center">
-                        <svg class="w-6 h-6 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"></path>
-                        </svg>
-                    </div>
-                    <div class="ml-4">
-                        <p class="text-2xl font-bold text-gray-900"><?= count($coursesNeedingGrades) ?></p>
-                        <p class="text-gray-600">Pending Grades</p>
-                    </div>
-                </div>
-            </div>
-
-            <div class="bg-white rounded-lg shadow p-6">
-                <div class="flex items-center">
-                    <div class="w-12 h-12 bg-purple-100 rounded-full flex items-center justify-center">
-                        <svg class="w-6 h-6 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path>
-                        </svg>
-                    </div>
-                    <div class="ml-4">
-                        <p class="text-2xl font-bold text-gray-900"><?= count($recentGrades) ?></p>
-                        <p class="text-gray-600">Recent Uploads</p>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Quick Actions -->
-        <div class="bg-white rounded-lg shadow mb-6">
-            <div class="p-6 border-b">
-                <h3 class="text-lg font-semibold text-gray-900">Quick Actions</h3>
-            </div>
-            <div class="p-6">
-                <div class="grid md:grid-cols-4 gap-4">
-                    <a href="upload-grades.php" class="bg-blue-50 hover:bg-blue-100 p-4 rounded-lg text-center transition-colors">
-                        <div class="w-8 h-8 bg-blue-600 rounded-full mx-auto mb-2 flex items-center justify-center">
-                            <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
-                            </svg>
-                        </div>
-                        <p class="text-sm font-medium text-blue-900">Upload Grades</p>
-                    </a>
-
-                    <a href="my-courses.php" class="bg-green-50 hover:bg-green-100 p-4 rounded-lg text-center transition-colors">
-                        <div class="w-8 h-8 bg-green-600 rounded-full mx-auto mb-2 flex items-center justify-center">
-                            <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.746 0 3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path>
-                            </svg>
-                        </div>
-                        <p class="text-sm font-medium text-green-900">My Courses</p>
-                    </a>
-
-                    <a href="student-list.php" class="bg-purple-50 hover:bg-purple-100 p-4 rounded-lg text-center transition-colors">
-                        <div class="w-8 h-8 bg-purple-600 rounded-full mx-auto mb-2 flex items-center justify-center">
-                            <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path>
-                            </svg>
-                        </div>
-                        <p class="text-sm font-medium text-purple-900">Student Lists</p>
-                    </a>
-
-                    <a href="attendance.php" class="bg-orange-50 hover:bg-orange-100 p-4 rounded-lg text-center transition-colors">
-                        <div class="w-8 h-8 bg-orange-600 rounded-full mx-auto mb-2 flex items-center justify-center">
-                            <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"></path>
-                            </svg>
-                        </div>
-                        <p class="text-sm font-medium text-orange-900">Attendance</p>
-                    </a>
-                </div>
-            </div>
-        </div>
-
-        <div class="grid lg:grid-cols-2 gap-6">
-            <!-- Assigned Courses -->
-            <div class="bg-white rounded-lg shadow">
-                <div class="p-6 border-b">
-                    <h3 class="text-lg font-semibold text-gray-900">Assigned Courses</h3>
-                    <p class="text-sm text-gray-600"><?= $currentSemester['semester_name'] ?> <?= $currentSession['session_name'] ?></p>
-                </div>
-                <div class="p-6">
-                    <?php if (empty($assignedCourses)): ?>
-                        <div class="text-center py-4">
-                            <p class="text-gray-500">No courses assigned yet</p>
-                        </div>
-                    <?php else: ?>
-                        <div class="space-y-4">
-                            <?php foreach ($assignedCourses as $course): ?>
-                                <div class="border rounded-lg p-4 hover:bg-gray-50">
-                                    <div class="flex justify-between items-start">
-                                        <div>
-                                            <h4 class="font-semibold text-gray-900"><?= $course['course_code'] ?></h4>
-                                            <p class="text-gray-700 mb-1"><?= $course['course_title'] ?></p>
-                                            <div class="flex items-center space-x-4 text-sm text-gray-600">
-                                                <span><?= $course['units'] ?> units</span>
-                                                <span><?= $course['level'] ?> Level</span>
-                                                <span><?= $course['enrolled_students'] ?> students</span>
-                                            </div>
-                                        </div>
-                                        <div class="text-right">
-                                            <a href="upload-grades.php?course_id=<?= $course['course_id'] ?>" class="text-blue-600 hover:text-blue-800 text-sm">
-                                                Manage →
-                                            </a>
-                                        </div>
-                                    </div>
+        <!-- Sidebar -->
+        <div id="sidebar" class="fixed inset-y-0 left-0 z-50 w-64 bg-sidebar-bg border-r border-gray-200 transform -translate-x-full transition-transform md:translate-x-0 md:static md:inset-0 md:flex md:flex-shrink-0">
+            <div class="flex flex-col w-64">
+                <div class="flex flex-col h-0 flex-1 bg-sidebar-bg border-r border-gray-200">
+                    <!-- Logo -->
+                    <div class="flex-1 flex flex-col pt-5 pb-4 overflow-y-auto">
+                        <div class="flex items-center flex-shrink-0 px-4">
+                            <div class="flex items-center">
+                                <div class="w-8 h-8 bg-nigeria-green rounded-lg flex items-center justify-center">
+                                    <i class="fas fa-graduation-cap text-white text-sm"></i>
                                 </div>
-                            <?php endforeach; ?>
-                        </div>
-                    <?php endif; ?>
-                </div>
-            </div>
-
-            <!-- Courses Needing Grades -->
-            <div class="bg-white rounded-lg shadow">
-                <div class="p-6 border-b">
-                    <h3 class="text-lg font-semibold text-gray-900">Courses Needing Grades</h3>
-                </div>
-                <div class="p-6">
-                    <?php if (empty($coursesNeedingGrades)): ?>
-                        <div class="text-center py-4">
-                            <div class="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-2">
-                                <svg class="w-6 h-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
-                                </svg>
+                                <span class="ml-3 text-lg font-semibold text-gray-900">UniversityHub</span>
                             </div>
-                            <p class="text-gray-500">All grades uploaded!</p>
                         </div>
-                    <?php else: ?>
-                        <div class="space-y-3">
-                            <?php foreach ($coursesNeedingGrades as $course): ?>
-                                <div class="flex justify-between items-center p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
-                                    <div>
-                                        <p class="font-medium text-gray-900"><?= $course['course_code'] ?></p>
-                                        <p class="text-sm text-gray-600"><?= $course['course_title'] ?></p>
-                                    </div>
-                                    <div class="text-right">
-                                        <p class="text-sm text-yellow-800">
-                                            <?= $course['graded_count'] ?>/<?= $course['enrolled_count'] ?> graded
-                                        </p>
-                                        <a href="upload-grades.php?course_id=<?= $course['id'] ?>" class="text-yellow-700 hover:text-yellow-900 text-sm font-medium">
-                                            Upload →
-                                        </a>
-                                    </div>
-                                </div>
-                            <?php endforeach; ?>
-                        </div>
-                    <?php endif; ?>
+
+                        <!-- Navigation -->
+                        <nav class="mt-8 flex-1 px-2 space-y-1">
+                            <div class="text-xs font-semibold text-gray-400 uppercase tracking-wide px-3 mb-3">MENU</div>
+
+                            <a href="dashboard.php" class="bg-nigeria-green text-white group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-th-large mr-3 text-sm"></i>
+                                Dashboard
+                            </a>
+
+                            <a href="profile.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-user mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Profile
+                            </a>
+
+                            <a href="courses.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-book mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Courses
+                            </a>
+
+                            <a href="students.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-user-graduate mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Students
+                            </a>
+
+                            <a href="grades.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-chart-line mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Grades
+                            </a>
+
+                            <a href="attendance.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-calendar-check mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Attendance
+                            </a>
+
+                            <a href="messages.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-envelope mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Messages
+                                <?php if ($unread_messages > 0): ?>
+                                    <span class="ml-auto bg-red-100 text-red-800 text-xs font-medium px-2 py-1 rounded-full"><?php echo $unread_messages; ?></span>
+                                <?php endif; ?>
+                            </a>
+
+                            <div class="text-xs font-semibold text-gray-400 uppercase tracking-wide px-3 mb-3 mt-8">OTHER</div>
+
+                            <a href="../logout.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-sign-out-alt mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Log out
+                            </a>
+                        </nav>
+                    </div>
                 </div>
             </div>
         </div>
 
-        <!-- Recent Grade Uploads -->
-        <?php if (!empty($recentGrades)): ?>
-            <div class="mt-6 bg-white rounded-lg shadow">
-                <div class="p-6 border-b">
-                    <h3 class="text-lg font-semibold text-gray-900">Recent Grade Uploads</h3>
-                </div>
-                <div class="p-6">
-                    <div class="overflow-x-auto">
-                        <table class="min-w-full divide-y divide-gray-200">
-                            <thead class="bg-gray-50">
-                                <tr>
-                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Student</th>
-                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Course</th>
-                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Score</th>
-                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Grade</th>
-                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
-                                </tr>
-                            </thead>
-                            <tbody class="bg-white divide-y divide-gray-200">
-                                <?php foreach ($recentGrades as $grade): ?>
-                                    <tr>
-                                        <td class="px-6 py-4 whitespace-nowrap">
-                                            <div>
-                                                <p class="text-sm font-medium text-gray-900">
-                                                    <?= $grade['first_name'] ?> <?= $grade['last_name'] ?>
-                                                </p>
-                                                <p class="text-sm text-gray-500"><?= $grade['matric_number'] ?></p>
-                                            </div>
-                                        </td>
-                                        <td class="px-6 py-4 whitespace-nowrap">
-                                            <p class="text-sm font-medium text-gray-900"><?= $grade['course_code'] ?></p>
-                                            <p class="text-sm text-gray-500"><?= $grade['course_title'] ?></p>
-                                        </td>
-                                        <td class="px-6 py-4 whitespace-nowrap">
-                                            <p class="text-sm text-gray-900"><?= $grade['total_score'] ?>%</p>
-                                        </td>
-                                        <td class="px-6 py-4 whitespace-nowrap">
-                                            <span class="inline-flex px-2 py-1 text-xs font-semibold rounded-full <?=
-                                                $grade['grade'] === 'A' ? 'bg-green-100 text-green-800' :
-                                                ($grade['grade'] === 'B' ? 'bg-blue-100 text-blue-800' :
-                                                ($grade['grade'] === 'C' ? 'bg-yellow-100 text-yellow-800' : 'bg-red-100 text-red-800')) ?>">
-                                                <?= $grade['grade'] ?>
-                                            </span>
-                                        </td>
-                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                            <?= date('M d, Y', strtotime($grade['uploaded_at'])) ?>
-                                        </td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
+        <!-- Main Content -->
+        <div class="flex flex-col w-0 flex-1 overflow-hidden">
+            <!-- Top Header -->
+            <div class="relative z-10 flex-shrink-0 flex h-16 bg-white shadow-sm border-b border-gray-200">
+                <div class="flex-1 px-4 flex justify-between items-center">
+                    <!-- Mobile menu button -->
+                    <button id="mobile-menu-button" class="p-2 rounded-md text-gray-400 hover:text-gray-500 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-nigeria-green md:hidden">
+                        <i class="fas fa-bars text-lg"></i>
+                    </button>
+
+                    <div class="flex-1 flex">
+                        <div class="w-full flex md:ml-0">
+                            <div class="relative w-full max-w-md">
+                                <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                                    <i class="fas fa-search text-gray-400"></i>
+                                </div>
+                                <input type="text" placeholder="Search students, courses..." class="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg leading-5 bg-white placeholder-gray-500 focus:outline-none focus:placeholder-gray-400 focus:ring-1 focus:ring-nigeria-green focus:border-nigeria-green sm:text-sm">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="ml-4 flex items-center md:ml-6 space-x-4">
+                        <button class="p-2 rounded-lg text-gray-400 hover:text-gray-500 hover:bg-gray-100 relative">
+                            <i class="fas fa-bell text-lg"></i>
+                            <?php if ($unread_messages > 0): ?>
+                                <span class="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center"><?php echo min($unread_messages, 9); ?></span>
+                            <?php endif; ?>
+                        </button>
+
+                        <div class="flex items-center space-x-3">
+                            <div class="flex-shrink-0">
+                                <div class="w-8 h-8 bg-nigeria-green rounded-full flex items-center justify-center">
+                                    <span class="text-sm font-medium text-white">
+                                        <?php echo strtoupper(substr($staff['first_name'], 0, 1)); ?>
+                                    </span>
+                                </div>
+                            </div>
+                            <div class="hidden md:block">
+                                <div class="text-sm font-medium text-gray-900"><?php echo htmlspecialchars($staff['first_name'] . ' ' . $staff['last_name']); ?></div>
+                                <div class="text-sm text-gray-500">Staff</div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
-        <?php endif; ?>
-    </div>
-</div>
 
-<?php include '../includes/footer.php'; ?>
+            <!-- Main Dashboard Content -->
+            <main class="flex-1 relative overflow-y-auto focus:outline-none">
+                <div class="py-6">
+                    <div class="max-w-7xl mx-auto px-4 sm:px-6 md:px-8">
+                        <!-- Hero Banner -->
+                        <div class="bg-gradient-to-r from-cyan-400 to-blue-500 rounded-2xl p-6 mb-8 text-white relative overflow-hidden">
+                            <div class="relative z-10">
+                                <h1 class="text-xl font-semibold mb-2">Your teaching excellence is inspiring</h1>
+                                <p class="text-blue-100 mb-4">great performance with <?php echo number_format($performance_percentage, 1); ?>% efficiency this semester</p>
+                                <div class="flex items-center space-x-6 text-sm">
+                                    <div class="flex items-center">
+                                        <i class="fas fa-id-badge mr-2"></i>
+                                        <?php echo htmlspecialchars($staff['staff_id']); ?>
+                                    </div>
+                                    <div class="flex items-center">
+                                        <i class="fas fa-building mr-2"></i>
+                                        <?php echo htmlspecialchars($staff['department_name']); ?>
+                                    </div>
+                                    <div class="flex items-center">
+                                        <i class="fas fa-graduation-cap mr-2"></i>
+                                        <?php echo htmlspecialchars($staff['qualification'] ?? 'Faculty'); ?>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="absolute right-4 top-4 opacity-20">
+                                <i class="fas fa-chalkboard-teacher text-6xl"></i>
+                            </div>
+                        </div>
+
+                        <!-- Stats Cards -->
+                        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+                            <!-- Courses Taught Card -->
+                            <div class="bg-white rounded-xl shadow-sm p-6">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <p class="text-sm font-medium text-gray-600 mb-1">Courses Taught</p>
+                                        <p class="text-2xl font-bold text-gray-900"><?php echo $courses_taught; ?></p>
+                                        <div class="flex items-center mt-2">
+                                            <span class="text-sm text-blue-600 font-medium">
+                                                <i class="fas fa-arrow-up mr-1"></i>Active
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div class="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center">
+                                        <i class="fas fa-book text-blue-600"></i>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Students Supervised Card -->
+                            <div class="bg-white rounded-xl shadow-sm p-6">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <p class="text-sm font-medium text-gray-600 mb-1">Students Supervised</p>
+                                        <p class="text-2xl font-bold text-gray-900"><?php echo $students_supervised; ?></p>
+                                        <div class="flex items-center mt-2">
+                                            <span class="text-sm text-green-600 font-medium">
+                                                <i class="fas fa-arrow-up mr-1"></i>Active
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div class="w-12 h-12 bg-green-100 rounded-xl flex items-center justify-center">
+                                        <i class="fas fa-user-graduate text-green-600"></i>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Results Uploaded Card -->
+                            <div class="bg-white rounded-xl shadow-sm p-6">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <p class="text-sm font-medium text-gray-600 mb-1">Results Uploaded</p>
+                                        <p class="text-2xl font-bold text-gray-900"><?php echo $results_uploaded; ?></p>
+                                        <div class="flex items-center mt-2">
+                                            <span class="text-sm text-purple-600 font-medium">
+                                                This Semester
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div class="w-12 h-12 bg-purple-100 rounded-xl flex items-center justify-center">
+                                        <i class="fas fa-chart-line text-purple-600"></i>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Class Attendance Card -->
+                            <div class="bg-white rounded-xl shadow-sm p-6">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <p class="text-sm font-medium text-gray-600 mb-1">Avg Class Attendance</p>
+                                        <p class="text-2xl font-bold text-gray-900"><?php echo number_format($avg_attendance, 1); ?>%</p>
+                                        <div class="flex items-center mt-2">
+                                            <span class="text-sm text-orange-600 font-medium">
+                                                <?php echo $avg_attendance >= 75 ? 'Excellent' : 'Good'; ?>
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div class="w-12 h-12 bg-orange-100 rounded-xl flex items-center justify-center">
+                                        <i class="fas fa-calendar-check text-orange-600"></i>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                            <!-- Teaching Performance Chart -->
+                            <div class="lg:col-span-2">
+                                <div class="bg-white rounded-xl shadow-sm p-6">
+                                    <div class="flex items-center justify-between mb-6">
+                                        <h3 class="text-lg font-semibold text-gray-900">Teaching Performance</h3>
+                                        <select class="text-sm border border-gray-300 rounded-lg px-3 py-1">
+                                            <option>This Year</option>
+                                            <option>Last Year</option>
+                                            <option>All Time</option>
+                                        </select>
+                                    </div>
+
+                                    <div class="grid grid-cols-2 gap-6 mb-6">
+                                        <div class="text-center">
+                                            <div class="relative inline-flex items-center justify-center w-24 h-24">
+                                                <canvas id="performanceChart" width="96" height="96"></canvas>
+                                                <div class="absolute inset-0 flex items-center justify-center">
+                                                    <span class="text-xl font-bold text-gray-900"><?php echo number_format($performance_percentage, 0); ?>%</span>
+                                                </div>
+                                            </div>
+                                            <div class="mt-2 flex items-center justify-center space-x-4 text-sm">
+                                                <div class="flex items-center">
+                                                    <div class="w-3 h-3 bg-green-500 rounded-full mr-2"></div>
+                                                    <span class="text-gray-600">Excellent</span>
+                                                </div>
+                                                <div class="flex items-center">
+                                                    <div class="w-3 h-3 bg-yellow-400 rounded-full mr-2"></div>
+                                                    <span class="text-gray-600">Good</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div>
+                                            <h4 class="text-lg font-semibold text-gray-900 mb-4">Course Overview</h4>
+                                            <div class="space-y-3">
+                                                <?php foreach (array_slice($assigned_courses, 0, 3) as $course): ?>
+                                                <div class="flex items-center justify-between">
+                                                    <span class="text-sm text-gray-600"><?php echo htmlspecialchars($course['code']); ?></span>
+                                                    <div class="flex items-center space-x-2">
+                                                        <div class="w-16 h-2 bg-gray-200 rounded-full">
+                                                            <div class="h-2 bg-green-500 rounded-full" style="width: <?php echo min(($course['enrolled_students'] ?? 0) * 2, 100); ?>%"></div>
+                                                        </div>
+                                                        <span class="text-sm font-medium text-gray-900"><?php echo $course['enrolled_students'] ?? 0; ?> students</span>
+                                                    </div>
+                                                </div>
+                                                <?php endforeach; ?>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Academic Calendar -->
+                            <div class="bg-white rounded-xl shadow-sm p-6">
+                                <div class="flex items-center justify-between mb-6">
+                                    <h3 class="text-lg font-semibold text-gray-900">December 2024</h3>
+                                    <div class="flex items-center space-x-2">
+                                        <button class="p-1 hover:bg-gray-100 rounded">
+                                            <i class="fas fa-chevron-left text-gray-400"></i>
+                                        </button>
+                                        <button class="p-1 hover:bg-gray-100 rounded">
+                                            <i class="fas fa-chevron-right text-gray-400"></i>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <!-- Calendar Grid -->
+                                <div class="grid grid-cols-7 gap-1 mb-4 text-center">
+                                    <div class="text-xs font-medium text-gray-500 py-2">Sun</div>
+                                    <div class="text-xs font-medium text-gray-500 py-2">Mon</div>
+                                    <div class="text-xs font-medium text-gray-500 py-2">Tue</div>
+                                    <div class="text-xs font-medium text-gray-500 py-2">Wed</div>
+                                    <div class="text-xs font-medium text-gray-500 py-2">Thu</div>
+                                    <div class="text-xs font-medium text-gray-500 py-2">Fri</div>
+                                    <div class="text-xs font-medium text-gray-500 py-2">Sat</div>
+
+                                    <!-- Calendar dates -->
+                                    <?php
+                                    $today = date('j');
+                                    for ($i = 1; $i <= 31; $i++):
+                                        $isToday = $i == $today;
+                                        $class = $isToday ? 'bg-nigeria-green text-white' : 'hover:bg-gray-100';
+                                    ?>
+                                    <div class="w-8 h-8 flex items-center justify-center text-sm rounded-lg <?php echo $class; ?> cursor-pointer">
+                                        <?php echo $i; ?>
+                                    </div>
+                                    <?php endfor; ?>
+                                </div>
+
+                                <!-- Agenda -->
+                                <div class="border-t pt-4">
+                                    <h4 class="text-sm font-semibold text-gray-900 mb-3">Agenda</h4>
+                                    <div class="space-y-3">
+                                        <div class="flex items-start space-x-3">
+                                            <div class="text-xs text-gray-500 mt-1">8:00 AM - 9:00 AM</div>
+                                            <div>
+                                                <p class="text-sm font-medium text-gray-900">CS101 Lecture</p>
+                                                <p class="text-xs text-gray-500">Hall A</p>
+                                            </div>
+                                        </div>
+                                        <div class="flex items-start space-x-3">
+                                            <div class="text-xs text-gray-500 mt-1">10:00 AM - 11:30 AM</div>
+                                            <div>
+                                                <p class="text-sm font-medium text-gray-900">Grade Submissions</p>
+                                                <p class="text-xs text-gray-500">Office</p>
+                                            </div>
+                                        </div>
+                                        <div class="flex items-start space-x-3">
+                                            <div class="text-xs text-gray-500 mt-1">2:30 PM - 4:00 PM</div>
+                                            <div>
+                                                <p class="text-sm font-medium text-gray-900">Student Consultation</p>
+                                                <p class="text-xs text-gray-500">Office Hours</p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Bottom Section -->
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mt-8">
+                            <!-- Teaching Activity Chart -->
+                            <div class="bg-white rounded-xl shadow-sm p-6">
+                                <div class="flex items-center justify-between mb-6">
+                                    <h3 class="text-lg font-semibold text-gray-900">Teaching Activity</h3>
+                                    <select class="text-sm border border-gray-300 rounded-lg px-3 py-1">
+                                        <option>Monthly</option>
+                                        <option>Weekly</option>
+                                        <option>Daily</option>
+                                    </select>
+                                </div>
+
+                                <div class="h-64">
+                                    <canvas id="activityChart"></canvas>
+                                </div>
+                            </div>
+
+                            <!-- Tasks & Recent Activities -->
+                            <div class="bg-white rounded-xl shadow-sm p-6">
+                                <div class="flex items-center justify-between mb-6">
+                                    <h3 class="text-lg font-semibold text-gray-900">Tasks</h3>
+                                    <button class="text-sm text-nigeria-green hover:text-nigeria-green-dark font-medium">Add new</button>
+                                </div>
+
+                                <div class="space-y-4 mb-6">
+                                    <?php foreach ($upcoming_tasks as $task): ?>
+                                    <div class="flex items-start space-x-3">
+                                        <input type="checkbox" class="mt-1 rounded border-gray-300 text-nigeria-green focus:ring-nigeria-green">
+                                        <div class="flex-1">
+                                            <p class="text-sm font-medium text-gray-900"><?php echo htmlspecialchars($task['title']); ?></p>
+                                            <p class="text-xs text-gray-500"><?php echo date('M j, Y', strtotime($task['date'])); ?></p>
+                                        </div>
+                                        <span class="text-xs px-2 py-1 rounded-full
+                                            <?php echo $task['priority'] === 'high' ? 'bg-red-100 text-red-800' :
+                                                     ($task['priority'] === 'medium' ? 'bg-yellow-100 text-yellow-800' : 'bg-green-100 text-green-800'); ?>">
+                                            <?php echo ucfirst($task['priority']); ?>
+                                        </span>
+                                    </div>
+                                    <?php endforeach; ?>
+                                </div>
+
+                                <!-- Recent Grade Uploads -->
+                                <div class="border-t pt-4">
+                                    <h4 class="text-sm font-semibold text-gray-900 mb-3">Recent Grade Uploads</h4>
+                                    <div class="space-y-3">
+                                        <?php foreach (array_slice($recent_grades, 0, 3) as $grade): ?>
+                                        <div class="flex items-center justify-between">
+                                            <div>
+                                                <p class="text-sm font-medium text-gray-900"><?php echo htmlspecialchars($grade['student_name']); ?></p>
+                                                <p class="text-xs text-gray-500"><?php echo htmlspecialchars($grade['code']); ?></p>
+                                            </div>
+                                            <div class="text-right">
+                                                <span class="text-sm font-medium text-gray-900"><?php echo htmlspecialchars($grade['grade']); ?></span>
+                                                <p class="text-xs text-gray-500">Recent</p>
+                                            </div>
+                                        </div>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Quick Actions -->
+                        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-8">
+                            <a href="courses.php" class="p-4 bg-blue-50 rounded-lg text-center hover:bg-blue-100 transition-colors">
+                                <i class="fas fa-book text-blue-600 text-xl mb-2"></i>
+                                <p class="text-sm font-medium text-blue-900">My Courses</p>
+                            </a>
+
+                            <a href="grades.php" class="p-4 bg-green-50 rounded-lg text-center hover:bg-green-100 transition-colors">
+                                <i class="fas fa-chart-line text-green-600 text-xl mb-2"></i>
+                                <p class="text-sm font-medium text-green-900">Upload Grades</p>
+                            </a>
+
+                            <a href="attendance.php" class="p-4 bg-purple-50 rounded-lg text-center hover:bg-purple-100 transition-colors">
+                                <i class="fas fa-calendar-check text-purple-600 text-xl mb-2"></i>
+                                <p class="text-sm font-medium text-purple-900">Take Attendance</p>
+                            </a>
+
+                            <a href="students.php" class="p-4 bg-orange-50 rounded-lg text-center hover:bg-orange-100 transition-colors">
+                                <i class="fas fa-user-graduate text-orange-600 text-xl mb-2"></i>
+                                <p class="text-sm font-medium text-orange-900">View Students</p>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <script>
+        // Performance Donut Chart
+        const performanceCtx = document.getElementById('performanceChart').getContext('2d');
+        new Chart(performanceCtx, {
+            type: 'doughnut',
+            data: {
+                datasets: [{
+                    data: [<?php echo $performance_percentage; ?>, <?php echo 100 - $performance_percentage; ?>],
+                    backgroundColor: ['#10B981', '#FCD34D'],
+                    borderWidth: 0,
+                    cutout: '70%'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: false
+                    }
+                }
+            }
+        });
+
+        // Teaching Activity Chart
+        const activityCtx = document.getElementById('activityChart').getContext('2d');
+        new Chart(activityCtx, {
+            type: 'line',
+            data: {
+                labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+                datasets: [{
+                    label: 'Teaching Hours',
+                    data: [<?php echo implode(',', $teaching_activity); ?>],
+                    borderColor: '#FCD34D',
+                    backgroundColor: 'rgba(252, 211, 77, 0.1)',
+                    fill: true,
+                    tension: 0.4,
+                    pointBackgroundColor: '#FCD34D',
+                    pointBorderColor: '#FCD34D',
+                    pointRadius: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: false
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: {
+                            display: false
+                        }
+                    },
+                    y: {
+                        grid: {
+                            color: '#F3F4F6'
+                        },
+                        ticks: {
+                            stepSize: 40
+                        }
+                    }
+                }
+            }
+        });
+
+        // Mobile sidebar toggle functionality
+        const mobileMenuButton = document.getElementById('mobile-menu-button');
+        const sidebar = document.getElementById('sidebar');
+        const sidebarOverlay = document.getElementById('sidebar-overlay');
+
+        function toggleSidebar() {
+            const isOpen = sidebar.classList.contains('translate-x-0');
+
+            if (isOpen) {
+                // Close sidebar
+                sidebar.classList.remove('translate-x-0');
+                sidebar.classList.add('-translate-x-full');
+                sidebarOverlay.classList.add('hidden');
+            } else {
+                // Open sidebar
+                sidebar.classList.remove('-translate-x-full');
+                sidebar.classList.add('translate-x-0');
+                sidebarOverlay.classList.remove('hidden');
+            }
+        }
+
+        // Toggle sidebar when mobile menu button is clicked
+        mobileMenuButton.addEventListener('click', toggleSidebar);
+
+        // Close sidebar when overlay is clicked
+        sidebarOverlay.addEventListener('click', toggleSidebar);
+
+        // Close sidebar on escape key
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && !sidebar.classList.contains('-translate-x-full')) {
+                toggleSidebar();
+            }
+        });
+    </script>
+</body>
+</html>

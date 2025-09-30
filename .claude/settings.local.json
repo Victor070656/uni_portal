@@ -1,7 +1,17 @@
 {
   "permissions": {
     "allow": [
-      "Bash(mkdir:*)"
+      "Bash(mkdir:*)",
+      "Bash(grep:*)",
+      "Bash(chmod:*)",
+      "Bash(/opt/lampp/htdocs/school/convert_layouts.sh:*)",
+      "Bash(/opt/lampp/htdocs/school/fix_layout_structure.sh:*)",
+      "Bash(for:*)",
+      "Bash(do echo \"Converting $file...\")",
+      "Bash(done)",
+      "Bash(xargs sed:*)",
+      "Bash(php -l:*)",
+      "Bash(do echo \"Checking $file\")"
     ],
     "deny": [],
     "ask": []

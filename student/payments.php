@@ -47,7 +47,7 @@ foreach ($payments as $payment) {
 }
 
 $pageTitle = 'Payment Records';
-include '../includes/header.php';
+include '../includes/dashboard-layout.php';
 ?>
 
 <div class="min-h-screen bg-gray-50">
@@ -242,4 +242,4 @@ include '../includes/header.php';
     </div>
 </div>
 
-<?php include '../includes/footer.php'; ?>
+<?php include '../includes/dashboard-layout-footer.php'; ?>

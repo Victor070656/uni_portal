@@ -1,9 +1,9 @@
 <?php
-session_start();
+
 require_once '../config/database.php';
 require_once '../config/config.php';
 
-if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'staff') {
+if (!isset($_SESSION['user_id']) || $_SESSION['user_role'] !== 'staff') {
     header('Location: ../auth/login.php');
     exit();
 }

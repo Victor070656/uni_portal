@@ -144,24 +144,22 @@ $stmt->execute();
 $course_counts = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
 
 $pageTitle = 'Staff Management';
-include '../includes/header.php';
+include '../includes/dashboard-layout.php';
 ?>
 
-<div class="min-h-screen bg-gray-50">
-    <div class="max-w-7xl mx-auto px-4 py-6">
-        <!-- Header -->
-        <div class="flex justify-between items-center mb-6">
-            <div>
-                <h1 class="text-2xl font-bold text-gray-900">Staff Management</h1>
-                <p class="text-gray-600">Manage staff accounts and information</p>
-            </div>
-            <button id="addStaffBtn" class="bg-nigeria-green text-white px-6 py-2 rounded-lg hover:bg-green-700 transition-colors">
-                Add New Staff
-            </button>
-        </div>
+<!-- Page Header -->
+<div class="flex justify-between items-center mb-6">
+    <div>
+        <h2 class="text-lg font-medium text-gray-900">Staff Management</h2>
+        <p class="text-gray-600">Manage staff accounts and information</p>
+    </div>
+    <button id="addStaffBtn" class="bg-nigeria-green text-white px-6 py-2 rounded-lg hover:bg-green-700 transition-colors">
+        Add New Staff
+    </button>
+</div>
 
-        <!-- Statistics Cards -->
-        <div class="grid md:grid-cols-4 gap-6 mb-6">
+<!-- Statistics Cards -->
+<div class="grid md:grid-cols-4 gap-6 mb-6">
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="flex items-center">
                     <div class="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center">
@@ -476,4 +474,4 @@ modal.addEventListener('click', (e) => {
 });
 </script>
 
-<?php include '../includes/footer.php'; ?>
+<?php include '../includes/dashboard-layout-footer.php'; ?>

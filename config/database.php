@@ -39,5 +39,21 @@ class Database {
     public function lastInsertId() {
         return $this->connection->lastInsertId();
     }
+
+    public function query($sql) {
+        return $this->connection->query($sql);
+    }
+
+    public function beginTransaction() {
+        return $this->connection->beginTransaction();
+    }
+
+    public function commit() {
+        return $this->connection->commit();
+    }
+
+    public function rollBack() {
+        return $this->connection->rollBack();
+    }
 }
 ?>
