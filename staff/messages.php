@@ -107,7 +107,7 @@ $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Messages - Staff Portal</title>
+    <title>Messages - University Hub</title>
     <script src="../assets/js/tailwind.js"></script>
     <script>
         tailwind.config = {
@@ -116,6 +116,8 @@ $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
                     colors: {
                         'nigeria-green': '#008751',
                         'nigeria-green-dark': '#006d42',
+                        'sidebar-bg': '#f8fafc',
+                        'card-bg': '#ffffff',
                     }
                 }
             }
@@ -124,66 +126,132 @@ $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
 </head>
 <body class="bg-gray-50">
-    <div class="min-h-screen flex">
+    <div class="flex h-screen overflow-hidden">
+        <!-- Mobile sidebar overlay -->
+        <div id="sidebar-overlay" class="fixed inset-0 z-40 bg-gray-600 bg-opacity-75 transition-opacity md:hidden hidden"></div>
+
         <!-- Sidebar -->
-        <div class="bg-nigeria-green text-white w-64 space-y-6 py-7 px-2 absolute inset-y-0 left-0 transform -translate-x-full md:relative md:translate-x-0 transition duration-200 ease-in-out">
-            <div class="text-center">
-                <h2 class="text-2xl font-semibold">Staff Portal</h2>
+        <div id="sidebar" class="fixed inset-y-0 left-0 z-50 w-64 bg-sidebar-bg border-r border-gray-200 transform -translate-x-full transition-transform md:translate-x-0 md:static md:inset-0 md:flex md:flex-shrink-0">
+            <div class="flex flex-col w-64">
+                <div class="flex flex-col h-0 flex-1 bg-sidebar-bg border-r border-gray-200">
+                    <!-- Logo -->
+                    <div class="flex-1 flex flex-col pt-5 pb-4 overflow-y-auto">
+                        <div class="flex items-center flex-shrink-0 px-4">
+                            <div class="flex items-center">
+                                <div class="w-8 h-8 bg-nigeria-green rounded-lg flex items-center justify-center">
+                                    <i class="fas fa-graduation-cap text-white text-sm"></i>
+                                </div>
+                                <span class="ml-3 text-lg font-semibold text-gray-900">UniversityHub</span>
+                            </div>
+                        </div>
+
+                        <!-- Navigation -->
+                        <nav class="mt-8 flex-1 px-2 space-y-1">
+                            <div class="text-xs font-semibold text-gray-400 uppercase tracking-wide px-3 mb-3">MENU</div>
+
+                            <a href="dashboard.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-th-large mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Dashboard
+                            </a>
+
+                            <a href="profile.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-user mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Profile
+                            </a>
+
+                            <a href="my-courses.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-book mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Courses
+                            </a>
+
+                            <a href="student-list.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-user-graduate mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Students
+                            </a>
+
+                            <a href="upload-grades.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-chart-line mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Grades
+                            </a>
+
+                            <a href="attendance.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-calendar-check mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Attendance
+                            </a>
+
+                            <a href="messages.php" class="bg-nigeria-green text-white group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-envelope mr-3 text-sm"></i>
+                                Messages
+                                <?php if (isset($unread_count) && $unread_count > 0): ?>
+                                    <span class="ml-auto bg-red-100 text-red-800 text-xs font-medium px-2 py-1 rounded-full"><?php echo $unread_count; ?></span>
+                                <?php endif; ?>
+                            </a>
+
+                            <div class="text-xs font-semibold text-gray-400 uppercase tracking-wide px-3 mb-3 mt-8">OTHER</div>
+
+                            <a href="../auth/logout.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                                <i class="fas fa-sign-out-alt mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
+                                Log out
+                            </a>
+                        </nav>
+                    </div>
+                </div>
             </div>
-            <nav>
-                <a href="dashboard.php" class="block py-2.5 px-4 rounded transition duration-200 hover:bg-nigeria-green-dark">
-                    <i class="fas fa-tachometer-alt mr-2"></i>Dashboard
-                </a>
-                <a href="profile.php" class="block py-2.5 px-4 rounded transition duration-200 hover:bg-nigeria-green-dark">
-                    <i class="fas fa-user mr-2"></i>Profile
-                </a>
-                <a href="my-courses.php" class="block py-2.5 px-4 rounded transition duration-200 hover:bg-nigeria-green-dark">
-                    <i class="fas fa-book mr-2"></i>Courses
-                </a>
-                <a href="student-list.php" class="block py-2.5 px-4 rounded transition duration-200 hover:bg-nigeria-green-dark">
-                    <i class="fas fa-user-graduate mr-2"></i>Students
-                </a>
-                <a href="upload-grades.php" class="block py-2.5 px-4 rounded transition duration-200 hover:bg-nigeria-green-dark">
-                    <i class="fas fa-chart-line mr-2"></i>Grades
-                </a>
-                <a href="attendance.php" class="block py-2.5 px-4 rounded transition duration-200 hover:bg-nigeria-green-dark">
-                    <i class="fas fa-calendar-check mr-2"></i>Attendance
-                </a>
-                <a href="messages.php" class="block py-2.5 px-4 rounded transition duration-200 bg-nigeria-green-dark">
-                    <i class="fas fa-envelope mr-2"></i>Messages
-                    <?php if (isset($unread_count) && $unread_count > 0): ?>
-                        <span class="bg-red-500 text-white text-xs rounded-full px-2 py-1 ml-2"><?php echo $unread_count; ?></span>
-                    <?php endif; ?>
-                </a>
-                <a href="../logout.php" class="block py-2.5 px-4 rounded transition duration-200 hover:bg-red-600 mt-8">
-                    <i class="fas fa-sign-out-alt mr-2"></i>Logout
-                </a>
-            </nav>
         </div>
 
         <!-- Main Content -->
-        <div class="flex-1 flex flex-col overflow-hidden">
-            <header class="bg-white shadow-lg">
-                <div class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
-                    <div class="flex justify-between items-center">
-                        <h1 class="text-3xl font-bold text-gray-900">Messages</h1>
-                        <div class="flex items-center space-x-4">
+        <div class="flex flex-col w-0 flex-1 overflow-hidden">
+            <!-- Top Header -->
+            <div class="relative z-10 flex-shrink-0 flex h-16 bg-white shadow-sm border-b border-gray-200">
+                <div class="flex-1 px-4 flex justify-between items-center">
+                    <!-- Mobile menu button -->
+                    <button id="mobile-menu-button" class="p-2 rounded-md text-gray-400 hover:text-gray-500 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-nigeria-green md:hidden">
+                        <i class="fas fa-bars text-lg"></i>
+                    </button>
+
+                    <div class="flex-1 flex items-center justify-between md:justify-end">
+                        <h1 class="text-xl font-semibold text-gray-900 md:hidden">Messages</h1>
+
+                        <div class="ml-4 flex items-center md:ml-6 space-x-4">
                             <?php if (isset($unread_count) && $unread_count > 0): ?>
                                 <form method="POST" class="inline">
                                     <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token']; ?>">
                                     <input type="hidden" name="action" value="mark_all_read">
-                                    <button type="submit" class="bg-nigeria-green hover:bg-nigeria-green-dark text-white px-4 py-2 rounded-lg">
+                                    <button type="submit" class="bg-nigeria-green hover:bg-nigeria-green-dark text-white px-3 py-1.5 rounded-lg text-sm">
                                         <i class="fas fa-check-double mr-2"></i>Mark All Read
                                     </button>
                                 </form>
                             <?php endif; ?>
-                            <span class="text-gray-700">Welcome, <?php echo htmlspecialchars($_SESSION['user_name']); ?></span>
+
+                            <button class="p-2 rounded-lg text-gray-400 hover:text-gray-500 hover:bg-gray-100 relative">
+                                <i class="fas fa-bell text-lg"></i>
+                                <?php if (isset($unread_count) && $unread_count > 0): ?>
+                                    <span class="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center"><?php echo min($unread_count, 9); ?></span>
+                                <?php endif; ?>
+                            </button>
+
+                            <div class="flex items-center space-x-3">
+                                <div class="flex-shrink-0">
+                                    <div class="w-8 h-8 bg-nigeria-green rounded-full flex items-center justify-center">
+                                        <span class="text-sm font-medium text-white">
+                                            <?php echo isset($_SESSION['user_name']) ? strtoupper(substr($_SESSION['user_name'], 0, 1)) : 'S'; ?>
+                                        </span>
+                                    </div>
+                                </div>
+                                <div class="hidden md:block">
+                                    <div class="text-sm font-medium text-gray-900"><?php echo htmlspecialchars($_SESSION['user_name']); ?></div>
+                                    <div class="text-sm text-gray-500">Staff</div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
-            </header>
+            </div>
 
-            <main class="flex-1 overflow-x-hidden overflow-y-auto bg-gray-50 p-6">
+            <!-- Main Dashboard Content -->
+            <main class="flex-1 relative overflow-y-auto focus:outline-none">
+                <div class="py-6">
+                    <div class="max-w-7xl mx-auto px-4 sm:px-6 md:px-8">
                 <?php if ($success_message): ?>
                     <div class="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-4">
                         <?php echo htmlspecialchars($success_message); ?>
@@ -344,8 +412,46 @@ $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
                         <?php endif; ?>
                     </div>
                 <?php endif; ?>
+                    </div>
+                </div>
             </main>
         </div>
     </div>
+
+    <script>
+        // Mobile sidebar toggle functionality
+        const mobileMenuButton = document.getElementById('mobile-menu-button');
+        const sidebar = document.getElementById('sidebar');
+        const sidebarOverlay = document.getElementById('sidebar-overlay');
+
+        function toggleSidebar() {
+            const isOpen = sidebar.classList.contains('translate-x-0');
+
+            if (isOpen) {
+                // Close sidebar
+                sidebar.classList.remove('translate-x-0');
+                sidebar.classList.add('-translate-x-full');
+                sidebarOverlay.classList.add('hidden');
+            } else {
+                // Open sidebar
+                sidebar.classList.remove('-translate-x-full');
+                sidebar.classList.add('translate-x-0');
+                sidebarOverlay.classList.remove('hidden');
+            }
+        }
+
+        // Toggle sidebar when mobile menu button is clicked
+        mobileMenuButton.addEventListener('click', toggleSidebar);
+
+        // Close sidebar when overlay is clicked
+        sidebarOverlay.addEventListener('click', toggleSidebar);
+
+        // Close sidebar on escape key
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && !sidebar.classList.contains('-translate-x-full')) {
+                toggleSidebar();
+            }
+        });
+    </script>
 </body>
 </html>

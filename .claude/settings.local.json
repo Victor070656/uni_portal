@@ -16,7 +16,9 @@
       "Bash(do echo \"Testing $file\")",
       "Bash(/dev/null)",
       "Bash(do echo \"=== $file ===\")",
-      "Bash(timeout:*)"
+      "Bash(timeout:*)",
+      "Read(//opt/lampp/logs/**)",
+      "Bash(do php -l \"$file\")"
     ],
     "deny": [],
     "ask": []

@@ -57,9 +57,9 @@ if ($staff && isset($staff['id'])) {
     // Get total students under supervision
     try {
         $stmt = $pdo->prepare("
-            SELECT COUNT(DISTINCT sr.student_id)
-            FROM student_registrations sr
-            JOIN course_allocations ca ON sr.course_id = ca.course_id
+            SELECT COUNT(DISTINCT cr.student_id)
+            FROM course_registrations cr
+            JOIN course_allocations ca ON cr.course_id = ca.course_id
             WHERE ca.staff_id = ?
         ");
         $stmt->execute([$staff['id']]);
@@ -111,15 +111,15 @@ $assigned_courses = [];
 if ($staff && isset($staff['id'])) {
     try {
         $stmt = $pdo->prepare("
-            SELECT c.name, c.code, c.units, d.name as department,
-                   COUNT(sr.student_id) as enrolled_students
+            SELECT c.course_title as name, c.course_code as code, c.units, d.name as department,
+                   COUNT(cr.student_id) as enrolled_students
             FROM course_allocations ca
             JOIN courses c ON ca.course_id = c.id
             LEFT JOIN departments d ON c.department_id = d.id
-            LEFT JOIN student_registrations sr ON c.id = sr.course_id
+            LEFT JOIN course_registrations cr ON c.id = cr.course_id AND cr.status = 'approved'
             WHERE ca.staff_id = ?
-            GROUP BY c.id, c.name, c.code, c.units, d.name
-            ORDER BY c.code
+            GROUP BY c.id, c.course_title, c.course_code, c.units, d.name
+            ORDER BY c.course_code
         ");
         $stmt->execute([$staff['id']]);
         $assigned_courses = $stmt->fetchAll();
@@ -134,7 +134,7 @@ $recent_grades = [];
 if ($staff && isset($staff['id'])) {
     try {
         $stmt = $pdo->prepare("
-            SELECT c.name, c.code, r.grade,
+            SELECT c.course_title as name, c.course_code as code, r.grade,
                    CONCAT(s.first_name, ' ', s.last_name) as student_name,
                    s.matric_number
             FROM results r
@@ -273,7 +273,7 @@ $upcoming_tasks = [
 
                             <div class="text-xs font-semibold text-gray-400 uppercase tracking-wide px-3 mb-3 mt-8">OTHER</div>
 
-                            <a href="../logout.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                            <a href="../auth/logout.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
                                 <i class="fas fa-sign-out-alt mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
                                 Log out
                             </a>

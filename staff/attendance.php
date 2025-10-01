@@ -17,14 +17,26 @@ $stmt = $db->prepare("SELECT * FROM staff WHERE user_id = ?");
 $stmt->execute([$_SESSION['user_id']]);
 $staff = $stmt->fetch();
 
+if (!$staff) {
+    die("Error: Staff record not found. Please contact the administrator.");
+}
+
 // Get current semester and session
 $stmt = $db->prepare("SELECT * FROM semesters WHERE is_current = 1");
 $stmt->execute();
 $currentSemester = $stmt->fetch();
 
+if (!$currentSemester) {
+    die("Error: No active semester found. Please contact the administrator.");
+}
+
 $stmt = $db->prepare("SELECT * FROM academic_sessions WHERE is_current = 1");
 $stmt->execute();
 $currentSession = $stmt->fetch();
+
+if (!$currentSession) {
+    die("Error: No active academic session found. Please contact the administrator.");
+}
 
 // Handle form submissions
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {

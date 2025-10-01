@@ -14,7 +14,16 @@ if (!isset($_SESSION['user_id']) || $_SESSION['user_role'] !== 'staff') {
 $database = new Database();
 $db = $database->getConnection();
 
-$staff_id = $_SESSION['user_id'];
+// Get staff ID from user_id
+$staff_query = "SELECT id FROM staff WHERE user_id = ?";
+$staff_stmt = $db->prepare($staff_query);
+$staff_stmt->execute([$_SESSION['user_id']]);
+$staff_result = $staff_stmt->fetch(PDO::FETCH_ASSOC);
+$staff_id = $staff_result['id'] ?? null;
+
+if (!$staff_id) {
+    die("Staff record not found. Please contact the administrator.");
+}
 
 // Get current academic session and semester
 $session_query = "SELECT * FROM academic_sessions WHERE is_current = 1 LIMIT 1";
@@ -51,6 +60,7 @@ $departments = $dept_stmt->fetchAll(PDO::FETCH_ASSOC);
 // Build students query with filters
 $students_query = "SELECT DISTINCT s.id, s.matric_number, s.first_name, s.last_name, u.email, s.phone,
                           d.name as department_name, s.level as current_level,
+                          CASE WHEN u.is_active = 1 THEN 'active' ELSE 'inactive' END as status,
                           COUNT(DISTINCT cr.course_id) as enrolled_courses,
                           GROUP_CONCAT(DISTINCT CONCAT(c.course_code, ' - ', c.course_title) SEPARATOR '; ') as course_names
                    FROM students s
@@ -184,7 +194,7 @@ $stats = $stats_stmt->fetch(PDO::FETCH_ASSOC);
 
                             <div class="text-xs font-semibold text-gray-400 uppercase tracking-wide px-3 mb-3 mt-8">OTHER</div>
 
-                            <a href="../logout.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
+                            <a href="../auth/logout.php" class="text-gray-700 hover:bg-gray-100 group flex items-center px-3 py-2 text-sm font-medium rounded-lg">
                                 <i class="fas fa-sign-out-alt mr-3 text-sm text-gray-400 group-hover:text-gray-500"></i>
                                 Log out
                             </a>
